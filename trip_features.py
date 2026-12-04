@@ -3,13 +3,14 @@ GraphHopper Trip Planner - Shared trip logic (Project Activity 4)
 =================================================================
 Team Syntax Error
 
-This module holds the logic for the two backlog features added in
+This module holds the logic for the backlog features added in
 Project Activity 4. It has no input(), print() or window code, so the
 command-line app (graphhopper_parse-json_7.py), the window app
 (trip_planner_gui.py) and the automated tests (tests/) can all use it.
 
     FEATURE 7  Round-trip calculation   (branch feature-round-trip)
     FEATURE 8  Trip history log         (branch feature-trip-history)
+    FEATURE 9  Philippine locations     (branch feature-ph-locations)
 
 Shared helper:
     calculate_fuel()  fuel used and fuel cost, used by both apps
@@ -150,3 +151,76 @@ def format_history(entries):
             line += ", fuel {0:,.2f}".format(entry["fuel_cost"])
         lines.append(line)
     return lines
+
+
+# ---------------------------------------------------------------------------
+# FEATURE 9: Philippine location validation (branch feature-ph-locations)
+# Only real places inside the Philippines are accepted. GraphHopper is asked
+# to search inside the Philippines only (bbox), and every result is checked
+# again here, because a geocoder can still return a place in another country.
+# Made-up places (from fiction and folklore) are blocked before any search,
+# because OpenStreetMap may contain a real resort, street or business that
+# happens to use the same name.
+# ---------------------------------------------------------------------------
+# Philippine area: west, south, east, north (longitude, latitude)
+PH_BBOX = (116.0, 4.5, 127.0, 21.5)
+PH_COUNTRY_NAMES = ("philippines", "pilipinas")
+
+# Fictional or mythical places. Add more names here (lowercase). Leave out
+# names that real Philippine places also use (Shangri-La, Atlantis, ...).
+FICTIONAL_PLACES = {
+    "encantadia", "lireo", "sapiro", "hathoria", "adamya", "etheria",   # Encantadia
+    "biringan", "biringan city",                                         # folklore
+    "narnia", "hogwarts", "wakanda", "gotham city", "neverland", "asgard",
+    "mordor", "middle earth",
+}
+
+
+def normalize_place(text):
+    """Lowercase, keep only letters and numbers, single spaces."""
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in text.lower())
+    return " ".join(cleaned.split())
+
+
+def is_fictional_place(query):
+    """True if the search text names a known fictional place, as whole words.
+    'Encantadia' and 'Biringan City' are blocked; 'Bataan' is not."""
+    words = " " + normalize_place(query) + " "
+    return any(" " + name + " " in words for name in FICTIONAL_PLACES)
+
+
+def in_philippines(lat, lng):
+    """True if the point is inside the Philippine area."""
+    west, south, east, north = PH_BBOX
+    return south <= lat <= north and west <= lng <= east
+
+
+def bbox_param():
+    """The bbox value for the GraphHopper geocoding request."""
+    return ",".join(str(value) for value in PH_BBOX)
+
+
+def pick_philippine_hit(hits):
+    """Return the first geocoding result that is in the Philippines, or None.
+    A result counts when its point is inside the Philippine area and, if the
+    result names a country, that country is the Philippines."""
+    for hit in hits:
+        point = hit.get("point") or {}
+        lat, lng = point.get("lat"), point.get("lng")
+        if lat is None or lng is None or not in_philippines(lat, lng):
+            continue
+        country = normalize_place(hit.get("country", ""))
+        code = str(hit.get("countrycode", "")).upper()
+        if country and country not in PH_COUNTRY_NAMES and code != "PH":
+            continue
+        return hit
+    return None
+
+
+def check_place_name(query):
+    """Raise ValueError with a friendly message if the search text is not allowed."""
+    if not query.strip():
+        raise ValueError("Please enter a location.")
+    if is_fictional_place(query):
+        raise ValueError('"' + query.strip() + '" is a fictional place. '
+                         "Please enter a real location in the Philippines.")

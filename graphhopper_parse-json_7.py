@@ -9,6 +9,8 @@ import urllib.parse
 from trip_features import (build_route_points, calculate_fuel, format_history,
                            load_history, make_history_entry, max_places,
                            route_label, save_to_history)
+# FEATURE 9 (Project Activity 4): only real places in the Philippines
+from trip_features import bbox_param, check_place_name, pick_philippine_hit
  
 geocode_url = "https://graphhopper.com/api/1/geocode?"
 route_url = "https://graphhopper.com/api/1/route?"
@@ -210,23 +212,37 @@ def export_trip(route_names, vehicle, path, units):
 def geocoding(location, key):
     while location == "":
         location = input("Enter the location again: ")
-    url = geocode_url + urllib.parse.urlencode({"q": location, "limit": "1", "key": key})
+
+    # FEATURE 9: block fictional places before calling the API
+    try:
+        check_place_name(location)
+    except ValueError as problem:
+        error(str(problem))
+        return 200, "null", "null", location
+
+    # FEATURE 9: search inside the Philippines only, then double-check each result
+    url = geocode_url + urllib.parse.urlencode(
+        {"q": location, "limit": "5", "bbox": bbox_param(), "key": key})
     json_status, json_data = call_api(url)
     if json_status is None:
         return None, "null", "null", location
+
+    hit = None
+    if json_status == 200:
+        hit = pick_philippine_hit(json_data.get("hits", []))
+
+    if hit is not None:
+        lat = hit["point"]["lat"]
+        lng = hit["point"]["lng"]
+        name = hit["name"]
  
-    if json_status == 200 and len(json_data["hits"]) != 0:
-        lat = json_data["hits"][0]["point"]["lat"]
-        lng = json_data["hits"][0]["point"]["lng"]
-        name = json_data["hits"][0]["name"]
- 
-        if "country" in json_data["hits"][0]:
-            country = json_data["hits"][0]["country"]
+        if "country" in hit:
+            country = hit["country"]
         else:
             country = ""
  
-        if "state" in json_data["hits"][0]:
-            state = json_data["hits"][0]["state"]
+        if "state" in hit:
+            state = hit["state"]
         else:
             state = ""
  
@@ -243,7 +259,8 @@ def geocoding(location, key):
         lng = "null"
         new_loc = location
         if json_status == 200:
-            error('Could not find "' + location + '".')
+            error('Could not find "' + location + '" in the Philippines. '
+                  "Try the full name, e.g. Balanga, Bataan.")
         elif json_status not in (401, 429):
             error("Geocode API status " + str(json_status) + ": " + json_data.get("message", ""))
     return json_status, lat, lng, new_loc
