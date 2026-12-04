@@ -230,95 +230,102 @@ def geocoding(location, key):
     return json_status, lat, lng, new_loc
  
  
-heading("GRAPHHOPPER TRIP PLANNER")
-info("Type q at any prompt to quit.")
-key = get_api_key()
- 
-while True:
-    # -----------------------------------------------------------------------
-    # FEATURE 2: Travel mode menu and unit choice (branch feature-units-mode)
-    # The user picks a number instead of typing the profile name, and
-    # chooses whether distances are shown in kilometers or miles.
-    # -----------------------------------------------------------------------
-    heading("TRIP SETTINGS")
-    travel_modes = {"1": "car", "2": "bike", "3": "foot"}
-    choice = input(Color.BOLD + "Travel mode? (1) Car  (2) Bike  (3) Foot: " + Color.END).strip()
-    if choice == "quit" or choice == "q":
-        break
-    while choice not in travel_modes:
-        warning("Please enter 1, 2 or 3.")
+def main():
+    heading("GRAPHHOPPER TRIP PLANNER")
+    info("Type q at any prompt to quit.")
+    key = get_api_key()
+
+    while True:
+        # -----------------------------------------------------------------------
+        # FEATURE 2: Travel mode menu and unit choice (branch feature-units-mode)
+        # The user picks a number instead of typing the profile name, and
+        # chooses whether distances are shown in kilometers or miles.
+        # -----------------------------------------------------------------------
+        heading("TRIP SETTINGS")
+        travel_modes = {"1": "car", "2": "bike", "3": "foot"}
         choice = input(Color.BOLD + "Travel mode? (1) Car  (2) Bike  (3) Foot: " + Color.END).strip()
-    vehicle = travel_modes[choice]
- 
-    unit_choice = input(Color.BOLD + "Units? (1) Kilometers  (2) Miles: " + Color.END).strip()
-    if unit_choice == "quit" or unit_choice == "q":
-        break
-    while unit_choice not in ("1", "2"):
-        warning("Please enter 1 or 2.")
-        unit_choice = input(Color.BOLD + "Units? (1) Kilometers  (2) Miles: " + Color.END).strip()
-    units = "km" if unit_choice == "1" else "mi"
- 
-    # -----------------------------------------------------------------------
-    # FEATURE 3: Multiple stops (branch feature-multi-stops)
-    # The user enters a start, a destination, then optional extra stops.
-    # GraphHopper's free plan allows up to 5 points per route.
-    # -----------------------------------------------------------------------
-    max_stops = 5
-    stops = []
-    quit_program = False
-    while len(stops) < max_stops:
-        if len(stops) == 0:
-            prompt = "Starting Location: "
-        elif len(stops) == 1:
-            prompt = "Destination: "
-        else:
-            prompt = "Next stop (press Enter to finish, max " + str(max_stops) + " places): "
-        place = input(Color.BOLD + prompt + Color.END).strip()
-        if place == "quit" or place == "q":
-            quit_program = True
+        if choice == "quit" or choice == "q":
             break
-        if place == "":
-            if len(stops) >= 2:
-                break
-            warning("Please enter a location.")
-            continue
-        result = geocoding(place, key)
-        if result[0] == 200 and result[1] != "null":
-            stops.append(result)
-    if quit_program:
-        break
- 
-    points = ""
-    for stop in stops:
-        points = points + "&point=" + str(stop[1]) + "%2C" + str(stop[2])
-    paths_url = route_url + urllib.parse.urlencode({"key": key, "vehicle": vehicle}) + points
-    paths_status, paths_data = call_api(paths_url)
-    if paths_status is None:
-        continue
- 
-    route_names = " -> ".join(stop[3] for stop in stops)
- 
-    if paths_status == 200:
-        path = paths_data["paths"][0]
- 
-        # Fuel estimate only makes sense for car trips
-        fuel = None
-        if vehicle == "car":
-            if units == "km":
-                efficiency = ask_number("Car fuel efficiency in km per liter (Enter to skip): ")
-                price_prompt = "Fuel price per liter (Enter to skip): "
+        while choice not in travel_modes:
+            warning("Please enter 1, 2 or 3.")
+            choice = input(Color.BOLD + "Travel mode? (1) Car  (2) Bike  (3) Foot: " + Color.END).strip()
+        vehicle = travel_modes[choice]
+
+        unit_choice = input(Color.BOLD + "Units? (1) Kilometers  (2) Miles: " + Color.END).strip()
+        if unit_choice == "quit" or unit_choice == "q":
+            break
+        while unit_choice not in ("1", "2"):
+            warning("Please enter 1 or 2.")
+            unit_choice = input(Color.BOLD + "Units? (1) Kilometers  (2) Miles: " + Color.END).strip()
+        units = "km" if unit_choice == "1" else "mi"
+
+        # -----------------------------------------------------------------------
+        # FEATURE 3: Multiple stops (branch feature-multi-stops)
+        # The user enters a start, a destination, then optional extra stops.
+        # GraphHopper's free plan allows up to 5 points per route.
+        # -----------------------------------------------------------------------
+        max_stops = 5
+        stops = []
+        quit_program = False
+        while len(stops) < max_stops:
+            if len(stops) == 0:
+                prompt = "Starting Location: "
+            elif len(stops) == 1:
+                prompt = "Destination: "
             else:
-                efficiency = ask_number("Car fuel efficiency in miles per gallon (Enter to skip): ")
-                price_prompt = "Fuel price per gallon (Enter to skip): "
-            if efficiency is not None:
-                price = ask_number(price_prompt)
-                if price is not None:
-                    fuel = (efficiency, price)
- 
-        print_summary(route_names, vehicle, path["distance"], path["time"], units, fuel)
-        print_directions(path["instructions"], units)
-        export_trip(route_names, vehicle, path, units)
-    elif paths_status not in (401, 429):
-        error(paths_data.get("message", "No route found."))
- 
-success("\nGoodbye!")
+                prompt = "Next stop (press Enter to finish, max " + str(max_stops) + " places): "
+            place = input(Color.BOLD + prompt + Color.END).strip()
+            if place == "quit" or place == "q":
+                quit_program = True
+                break
+            if place == "":
+                if len(stops) >= 2:
+                    break
+                warning("Please enter a location.")
+                continue
+            result = geocoding(place, key)
+            if result[0] == 200 and result[1] != "null":
+                stops.append(result)
+        if quit_program:
+            break
+
+        points = ""
+        for stop in stops:
+            points = points + "&point=" + str(stop[1]) + "%2C" + str(stop[2])
+        paths_url = route_url + urllib.parse.urlencode({"key": key, "vehicle": vehicle}) + points
+        paths_status, paths_data = call_api(paths_url)
+        if paths_status is None:
+            continue
+
+        route_names = " -> ".join(stop[3] for stop in stops)
+
+        if paths_status == 200:
+            path = paths_data["paths"][0]
+
+            # Fuel estimate only makes sense for car trips
+            fuel = None
+            if vehicle == "car":
+                if units == "km":
+                    efficiency = ask_number("Car fuel efficiency in km per liter (Enter to skip): ")
+                    price_prompt = "Fuel price per liter (Enter to skip): "
+                else:
+                    efficiency = ask_number("Car fuel efficiency in miles per gallon (Enter to skip): ")
+                    price_prompt = "Fuel price per gallon (Enter to skip): "
+                if efficiency is not None:
+                    price = ask_number(price_prompt)
+                    if price is not None:
+                        fuel = (efficiency, price)
+
+            print_summary(route_names, vehicle, path["distance"], path["time"], units, fuel)
+            print_directions(path["instructions"], units)
+            export_trip(route_names, vehicle, path, units)
+        elif paths_status not in (401, 429):
+            error(paths_data.get("message", "No route found."))
+
+    success("\nGoodbye!")
+
+
+# Run the app only when this file is started directly. When the tests import
+# this file, nothing runs and no input is asked.
+if __name__ == "__main__":
+    main()
