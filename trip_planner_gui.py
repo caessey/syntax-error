@@ -14,6 +14,10 @@ which comes with Python. It does everything the command-line app
     Step 3  Trip Summary    distance, duration, stops, fuel cost, turn-by-turn
                             directions, and export to .csv or .txt
 
+Project Activity 4 added:
+    FEATURE 7  Round trip   step 1 has a One way / Round trip choice. A round
+                            trip routes back to the start (branch feature-round-trip)
+
 Errors (no internet, wrong API key, unknown place) show as friendly pop-ups.
 
 How to run:
@@ -34,6 +38,9 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 import requests
+
+# FEATURE 7 (Project Activity 4): round trip logic
+from trip_features import build_route_points, calculate_fuel, max_places, route_label
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -66,7 +73,7 @@ ARROW = "→"          # the arrow between stop names
 STEPS = {
     1: ("Trip Settings", "Choose how you travel and the units you want to see."),
     2: ("Set Your Route", "Enter where you start and where you are going. "
-                          "You can add up to 3 more stops."),
+                          "You can add up to 3 more stops (2 for a round trip)."),
     3: ("Trip Summary", "Review your distance, time and cost, then save your trip."),
 }
 
@@ -269,7 +276,7 @@ class TripPlannerApp(tk.Tk):
         self.configure(bg=BG)
 
         self.step = 1
-        self.route = None                  # {"stops", "path", "vehicle"} once found
+        self.route = None                  # {"stops", "path", "vehicle", "round_trip"}
         self.fuel = None                   # (efficiency, price) or None
         self.summary_rows = []             # used when saving the trip
         self.results = queue.Queue()       # background thread -> window
@@ -488,6 +495,15 @@ class TripPlannerApp(tk.Tk):
             unit_row, [("Kilometers", "km"), ("Miles", "mi")], self.units,
             width=120, on_change=self.on_settings_changed)
 
+        # FEATURE 7: one way or round trip
+        self.field_label(frame, "TRIP TYPE").pack(fill="x")
+        trip_row = tk.Frame(frame, bg=CARD)
+        trip_row.pack(fill="x", pady=(6, 18))
+        self.trip_type = tk.StringVar(value="one_way")
+        self.select_trip_type = self.make_toggles(
+            trip_row, [("One way", "one_way"), ("Round trip", "round_trip")], self.trip_type,
+            width=120, on_change=self.on_settings_changed)
+
         self.fuel_title = self.field_label(frame, "FUEL COST  (CAR ONLY, OPTIONAL)")
         self.fuel_title.pack(fill="x")
         fuel_row = tk.Frame(frame, bg=CARD)
@@ -528,11 +544,32 @@ class TripPlannerApp(tk.Tk):
         for entry in self.fuel_entries:
             entry.configure(state=state)
 
+    def is_round_trip(self):
+        """FEATURE 7: True when the user picked Round trip in step 1."""
+        return self.trip_type.get() == "round_trip"
+
     def on_settings_changed(self):
         self.update_fuel_fields()
-        if self.route and self.route["vehicle"] != self.vehicle.get():
+        self.fit_stops_to_trip_type()
+        if self.route and (self.route["vehicle"] != self.vehicle.get()
+                           or self.route["round_trip"] != self.is_round_trip()):
             self.route = None
-            self.map_message = ("Travel mode changed", "Click Find Route to update the map.")
+            self.map_message = ("Trip settings changed", "Click Find Route to update the map.")
+
+    def fit_stops_to_trip_type(self):
+        """FEATURE 7: a round trip allows 4 typed places (the 5th point is the
+        return to the start), so hide the extra stop row if it is showing."""
+        limit = max_places(self.is_round_trip())
+        for index in range(limit, MAX_STOPS):
+            if self.stop_rows[index].winfo_manager():
+                self.stop_rows[index].pack_forget()
+                self.stop_vars[index].set("")
+        if self.visible_stop_count() >= limit:
+            self.add_stop_link.configure(text="Maximum of " + str(limit) + " places",
+                                         fg=MUTED, cursor="")
+        else:
+            self.add_stop_link.configure(text="+  Add stop", fg=PRIMARY, cursor="hand2")
+        self.color_dots()
 
     # ----- step 2: route and map -----------------------------------------------
     def build_step2(self):
@@ -581,11 +618,13 @@ class TripPlannerApp(tk.Tk):
         return sum(1 for row in self.stop_rows if row.winfo_manager())
 
     def add_stop(self):
+        limit = max_places(self.is_round_trip())   # FEATURE 7
         count = self.visible_stop_count()
-        if count < MAX_STOPS:
+        if count < limit:
             self.stop_rows[count].pack(fill="x", pady=4, after=self.stop_rows[count - 1])
-        if count + 1 >= MAX_STOPS:
-            self.add_stop_link.configure(text="Maximum of 5 places", fg=MUTED, cursor="")
+        if count + 1 >= limit:
+            self.add_stop_link.configure(text="Maximum of " + str(limit) + " places",
+                                         fg=MUTED, cursor="")
         self.color_dots()
 
     def color_dots(self):
@@ -727,24 +766,28 @@ class TripPlannerApp(tk.Tk):
         PillButton(export, "Save as CSV", lambda: self.save_trip("csv"), kind="outline",
                    width=118, height=34).pack(side="left")
         PillButton(export, "Save as TXT", lambda: self.save_trip("txt"), kind="outline",
-                   width=118, height=34).pack(side="left", padx=10)
+                   width=118, height=34).pack(side="left", padx=(10, 0))
         self.saved_label = tk.Label(export, bg=CARD, fg=GREEN, font=font(9), anchor="w")
-        self.saved_label.pack(side="left", fill="x", expand=True)
+        self.saved_label.pack(side="left", fill="x", expand=True, padx=(10, 0))
         return frame
 
     def render_summary(self):
         stops, path, vehicle = self.route["stops"], self.route["path"], self.route["vehicle"]
         units = self.units.get()
         distance = convert_distance(path["distance"], units)
+        round_trip = self.route["round_trip"]
         names = [stop[2].split(",")[0] for stop in stops]
+        kind = "round trip" if round_trip else "one way"
         self.route_label.configure(
-            text=(" " + ARROW + " ").join(names) + "     ·     by " + vehicle)
+            text=route_label(names, round_trip, ARROW) + "     ·     by " + vehicle
+            + "     ·     " + kind)
 
         self.tiles["Distance"][0].configure(text="{0:,.1f} {1}".format(distance, units))
         self.tiles["Duration"][0].configure(text=friendly_duration(path["time"]))
         self.tiles["Stops"][0].configure(text=str(len(stops)))
         self.summary_rows = [
-            ("Route", (" " + ARROW + " ").join(stop[2] for stop in stops)),
+            ("Route", route_label([stop[2] for stop in stops], round_trip, ARROW)),
+            ("Trip type", "Round trip" if round_trip else "One way"),
             ("Travel mode", vehicle),
             ("Total distance", "{0:.2f} {1}".format(distance, units)),
             ("Trip duration", format_duration(path["time"])),
@@ -752,12 +795,12 @@ class TripPlannerApp(tk.Tk):
         cost_value, cost_caption = self.tiles["Fuel cost"]
         if vehicle == "car" and self.fuel is not None:
             efficiency, price = self.fuel
-            fuel_used = distance / efficiency
+            fuel_used, fuel_cost = calculate_fuel(distance, efficiency, price)
             fuel_unit = "L" if units == "km" else "gal"
-            cost_value.configure(text="{0:,.2f}".format(fuel_used * price))
+            cost_value.configure(text="{0:,.2f}".format(fuel_cost))
             cost_caption.configure(text="Fuel cost · {0:.2f} {1}".format(fuel_used, fuel_unit))
             self.summary_rows += [("Fuel used", "{0:.2f} {1}".format(fuel_used, fuel_unit)),
-                                  ("Fuel cost", "{0:,.2f}".format(fuel_used * price))]
+                                  ("Fuel cost", "{0:,.2f}".format(fuel_cost))]
         else:
             cost_value.configure(text="—")
             cost_caption.configure(text="Fuel cost (car only)")
@@ -883,17 +926,22 @@ class TripPlannerApp(tk.Tk):
         self.map_message = ("Finding your route...", "Asking GraphHopper for directions.")
         self.draw_map()
         worker = threading.Thread(target=self.fetch_route, daemon=True, args=(
-            self.api_key.get().strip(), places, self.vehicle.get(), advance))
+            self.api_key.get().strip(), places, self.vehicle.get(), self.is_round_trip(),
+            advance))
         worker.start()
         self.after(100, self.check_results)
 
-    def fetch_route(self, key, places, vehicle, advance):
+    def fetch_route(self, key, places, vehicle, round_trip, advance):
         """Runs in a background thread so the window does not freeze."""
         try:
             stops = [geocode(place, key) for place in places]
-            path = get_route([(lat, lng) for lat, lng, _ in stops], vehicle, key)
-            self.results.put(("ok", ({"stops": stops, "path": path, "vehicle": vehicle},
-                                     advance)))
+            # FEATURE 7: a round trip adds the start again as the last point
+            points = build_route_points([(lat, lng) for lat, lng, _ in stops], round_trip)
+            path = get_route(points, vehicle, key)
+            self.results.put(("ok", ({"stops": stops, "path": path, "vehicle": vehicle,
+                                      "round_trip": round_trip}, advance)))
+        except ValueError as problem:
+            self.results.put(("error", str(problem)))
         except ApiError as problem:
             self.results.put(("error", str(problem)))
         except Exception as problem:  # anything unexpected still shows a message
