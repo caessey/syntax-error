@@ -5,8 +5,10 @@ from datetime import datetime
 import requests
 import urllib.parse
 
-# FEATURE 7 (Project Activity 4): round trip logic
-from trip_features import build_route_points, calculate_fuel, max_places, route_label
+# FEATURES 7 and 8 (Project Activity 4): round trip and trip history logic
+from trip_features import (build_route_points, calculate_fuel, format_history,
+                           load_history, make_history_entry, max_places,
+                           route_label, save_to_history)
  
 geocode_url = "https://graphhopper.com/api/1/geocode?"
 route_url = "https://graphhopper.com/api/1/route?"
@@ -109,10 +111,18 @@ def print_summary(route_names, vehicle, meters, milliseconds, units, fuel, round
     print(Color.BLUE + "Fuel used:      " + Color.END + "{0:.2f} {1}".format(fuel_used, fuel_unit))
     print(Color.BLUE + "Fuel cost:      " + Color.END + "{0:,.2f}".format(fuel_cost))
     return fuel_cost
- 
- 
 
 
+# ---------------------------------------------------------------------------
+# FEATURE 8: Trip history log (branch feature-trip-history)
+# ---------------------------------------------------------------------------
+def show_history():
+    """Print the saved trips, newest first."""
+    heading("TRIP HISTORY")
+    for line in format_history(load_history()):
+        print(line)
+ 
+ 
 def print_directions(instructions, units):
     """Show turn-by-turn directions as a numbered table."""
     heading("TURN-BY-TURN DIRECTIONS")
@@ -251,10 +261,14 @@ def main():
         # chooses whether distances are shown in kilometers or miles.
         # -----------------------------------------------------------------------
         heading("TRIP SETTINGS")
+        info("Type h to see your trip history.")
         travel_modes = {"1": "car", "2": "bike", "3": "foot"}
         choice = input(Color.BOLD + "Travel mode? (1) Car  (2) Bike  (3) Foot: " + Color.END).strip()
         if choice == "quit" or choice == "q":
             break
+        if choice == "h":  # FEATURE 8: show the trip history log
+            show_history()
+            continue
         while choice not in travel_modes:
             warning("Please enter 1, 2 or 3.")
             choice = input(Color.BOLD + "Travel mode? (1) Car  (2) Bike  (3) Foot: " + Color.END).strip()
@@ -339,9 +353,18 @@ def main():
                     if price is not None:
                         fuel = (efficiency, price)
 
-            print_summary(route_names, vehicle, path["distance"], path["time"],
-                          units, fuel, round_trip)
+            fuel_cost = print_summary(route_names, vehicle, path["distance"], path["time"],
+                                      units, fuel, round_trip)
             print_directions(path["instructions"], units)
+
+            # FEATURE 8: every planned trip is added to the history log
+            entry = make_history_entry(route_names, vehicle, path["distance"], path["time"],
+                                       units, round_trip, fuel_cost)
+            try:
+                save_to_history(entry)
+                success("Trip added to your history (type h at the next trip to view it).")
+            except OSError as exc:
+                warning("Could not update the trip history: " + str(exc))
 
             export_trip(route_names, vehicle, path, units)
         elif paths_status not in (401, 429):

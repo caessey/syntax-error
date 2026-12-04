@@ -17,6 +17,8 @@ which comes with Python. It does everything the command-line app
 Project Activity 4 added:
     FEATURE 7  Round trip   step 1 has a One way / Round trip choice. A round
                             trip routes back to the start (branch feature-round-trip)
+    FEATURE 8  Trip history every route found is saved to trip_history.json;
+                            step 3 has a Trip History button (branch feature-trip-history)
 
 Errors (no internet, wrong API key, unknown place) show as friendly pop-ups.
 
@@ -39,8 +41,10 @@ from tkinter import filedialog, messagebox, ttk
 
 import requests
 
-# FEATURE 7 (Project Activity 4): round trip logic
-from trip_features import build_route_points, calculate_fuel, max_places, route_label
+# FEATURES 7 and 8 (Project Activity 4): round trip and trip history logic
+from trip_features import (build_route_points, calculate_fuel, clear_history,
+                           format_history, load_history, make_history_entry,
+                           max_places, route_label, save_to_history)
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -767,9 +771,66 @@ class TripPlannerApp(tk.Tk):
                    width=118, height=34).pack(side="left")
         PillButton(export, "Save as TXT", lambda: self.save_trip("txt"), kind="outline",
                    width=118, height=34).pack(side="left", padx=(10, 0))
+        PillButton(export, "Trip History", self.show_history, kind="soft",   # FEATURE 8
+                   width=118, height=34).pack(side="right")
         self.saved_label = tk.Label(export, bg=CARD, fg=GREEN, font=font(9), anchor="w")
         self.saved_label.pack(side="left", fill="x", expand=True, padx=(10, 0))
         return frame
+
+    # ----- FEATURE 8: trip history ----------------------------------------------
+    def log_trip(self):
+        """Save the route that was just found to trip_history.json."""
+        stops, path = self.route["stops"], self.route["path"]
+        round_trip, vehicle, units = self.route["round_trip"], self.route["vehicle"], self.units.get()
+        fuel_cost = None
+        if vehicle == "car" and self.fuel is not None:
+            distance = convert_distance(path["distance"], units)
+            fuel_cost = calculate_fuel(distance, *self.fuel)[1]
+        names = [stop[2].split(",")[0] for stop in stops]
+        entry = make_history_entry(route_label(names, round_trip), vehicle, path["distance"],
+                                   path["time"], units, round_trip, fuel_cost)
+        try:
+            save_to_history(entry)
+        except OSError:
+            pass                # the trip still shows; only the log is skipped
+
+    def show_history(self):
+        """Open a small window that lists past trips, newest first."""
+        window = tk.Toplevel(self, bg=CARD, padx=20, pady=16)
+        window.title("Trip History")
+        window.geometry("760x360")
+        window.transient(self)
+        tk.Label(window, text="Trip History", bg=CARD, fg=TEXT, font=font(14, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(window, text="Your last 20 trips, newest first.", bg=CARD, fg=MUTED,
+                 font=font(9), anchor="w").pack(fill="x", pady=(2, 10))
+        box = tk.Frame(window, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        box.pack(fill="both", expand=True)
+        listing = tk.Listbox(box, bg=CARD, fg=TEXT, font=font(10), relief="flat",
+                             highlightthickness=0, activestyle="none",
+                             selectbackground=PRIMARY_SOFT, selectforeground=PRIMARY)
+        scrollbar = ttk.Scrollbar(box, orient="vertical", command=listing.yview,
+                                  style="Trip.Vertical.TScrollbar")
+        listing.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        listing.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+
+        def refresh():
+            listing.delete(0, "end")
+            for line in format_history(load_history()):
+                listing.insert("end", line)
+
+        def clear():
+            if messagebox.askyesno("Clear history", "Delete all saved trips?", parent=window):
+                clear_history()
+                refresh()
+
+        buttons = tk.Frame(window, bg=CARD)
+        buttons.pack(fill="x", pady=(12, 0))
+        PillButton(buttons, "Clear History", clear, kind="outline", width=128,
+                   height=34).pack(side="left")
+        PillButton(buttons, "Close", window.destroy, width=100, height=34).pack(side="right")
+        refresh()
 
     def render_summary(self):
         stops, path, vehicle = self.route["stops"], self.route["path"], self.route["vehicle"]
@@ -957,6 +1018,7 @@ class TripPlannerApp(tk.Tk):
         self.set_busy(False)
         if kind == "ok":
             self.route, advance = payload
+            self.log_trip()                    # FEATURE 8
             self.draw_map()
             if advance:
                 self.show_step(3)
