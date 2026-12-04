@@ -1,0 +1,54 @@
+# CI pipeline for Team Syntax Error's GraphHopper Trip Planner
+# (DEVASC Project Activity 4)
+#
+# GitHub runs this automatically:
+#   - on every push to any branch
+#   - on every pull request into main
+# A pull request can only be merged when the "Run tests" job passes
+# (set as a required status check in Settings > Branches > main).
+
+name: CI - Automated Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:        # lets us also start it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Run tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Check for syntax errors (flake8)
+        # Stops the pipeline on Python syntax errors and undefined names
+        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run unit tests (pytest)
+        run: pytest -v --junitxml=test-results.xml
+
+      - name: Save the test report
+        if: always()        # keep the report even when a test fails
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml
