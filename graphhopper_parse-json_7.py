@@ -4,6 +4,9 @@ from datetime import datetime
  
 import requests
 import urllib.parse
+
+# FEATURE 7 (Project Activity 4): round trip logic
+from trip_features import build_route_points, calculate_fuel, max_places, route_label
  
 geocode_url = "https://graphhopper.com/api/1/geocode?"
 route_url = "https://graphhopper.com/api/1/route?"
@@ -85,25 +88,31 @@ def ask_number(prompt):
         warning("Please enter a positive number, or press Enter to skip.")
  
  
-def print_summary(route_names, vehicle, meters, milliseconds, units, fuel):
-    """Show the trip summary box, including fuel cost for car trips."""
+def print_summary(route_names, vehicle, meters, milliseconds, units, fuel, round_trip=False):
+    """Show the trip summary box, including fuel cost for car trips.
+    Returns the fuel cost, or None when no fuel details were given."""
     distance = convert_distance(meters, units)
     sec = int(milliseconds / 1000 % 60)
     min = int(milliseconds / 1000 / 60 % 60)
     hr = int(milliseconds / 1000 / 60 / 60)
     heading("TRIP SUMMARY")
     print(Color.BLUE + "Route:          " + Color.END + route_names)
+    print(Color.BLUE + "Trip type:      " + Color.END + ("Round trip" if round_trip else "One way"))
     print(Color.BLUE + "Travel mode:    " + Color.END + vehicle)
     print(Color.BLUE + "Total distance: " + Color.END + "{0:.2f} {1}".format(distance, units))
     print(Color.BLUE + "Trip duration:  " + Color.END + "{0:02d}:{1:02d}:{2:02d}".format(hr, min, sec))
-    if fuel is not None:
-        efficiency, price = fuel
-        fuel_unit = "L" if units == "km" else "gal"
-        fuel_used = distance / efficiency
-        print(Color.BLUE + "Fuel used:      " + Color.END + "{0:.2f} {1}".format(fuel_used, fuel_unit))
-        print(Color.BLUE + "Fuel cost:      " + Color.END + "{0:,.2f}".format(fuel_used * price))
+    if fuel is None:
+        return None
+    efficiency, price = fuel
+    fuel_unit = "L" if units == "km" else "gal"
+    fuel_used, fuel_cost = calculate_fuel(distance, efficiency, price)
+    print(Color.BLUE + "Fuel used:      " + Color.END + "{0:.2f} {1}".format(fuel_used, fuel_unit))
+    print(Color.BLUE + "Fuel cost:      " + Color.END + "{0:,.2f}".format(fuel_cost))
+    return fuel_cost
  
  
+
+
 def print_directions(instructions, units):
     """Show turn-by-turn directions as a numbered table."""
     heading("TURN-BY-TURN DIRECTIONS")
@@ -259,12 +268,24 @@ def main():
             unit_choice = input(Color.BOLD + "Units? (1) Kilometers  (2) Miles: " + Color.END).strip()
         units = "km" if unit_choice == "1" else "mi"
 
+        # -------------------------------------------------------------------
+        # FEATURE 7: Round-trip calculation (branch feature-round-trip)
+        # A round trip brings the user back to the starting location.
+        # -------------------------------------------------------------------
+        trip_choice = input(Color.BOLD + "Trip type? (1) One way  (2) Round trip: " + Color.END).strip()
+        if trip_choice == "quit" or trip_choice == "q":
+            break
+        while trip_choice not in ("1", "2"):
+            warning("Please enter 1 or 2.")
+            trip_choice = input(Color.BOLD + "Trip type? (1) One way  (2) Round trip: " + Color.END).strip()
+        round_trip = trip_choice == "2"
+
         # -----------------------------------------------------------------------
         # FEATURE 3: Multiple stops (branch feature-multi-stops)
         # The user enters a start, a destination, then optional extra stops.
         # GraphHopper's free plan allows up to 5 points per route.
         # -----------------------------------------------------------------------
-        max_stops = 5
+        max_stops = max_places(round_trip)  # FEATURE 7: 4 places for a round trip
         stops = []
         quit_program = False
         while len(stops) < max_stops:
@@ -289,15 +310,17 @@ def main():
         if quit_program:
             break
 
+        # FEATURE 7: add the start again at the end for a round trip
+        route_points = build_route_points([(stop[1], stop[2]) for stop in stops], round_trip)
         points = ""
-        for stop in stops:
-            points = points + "&point=" + str(stop[1]) + "%2C" + str(stop[2])
+        for lat, lng in route_points:
+            points = points + "&point=" + str(lat) + "%2C" + str(lng)
         paths_url = route_url + urllib.parse.urlencode({"key": key, "vehicle": vehicle}) + points
         paths_status, paths_data = call_api(paths_url)
         if paths_status is None:
             continue
 
-        route_names = " -> ".join(stop[3] for stop in stops)
+        route_names = route_label([stop[3] for stop in stops], round_trip)
 
         if paths_status == 200:
             path = paths_data["paths"][0]
@@ -316,8 +339,10 @@ def main():
                     if price is not None:
                         fuel = (efficiency, price)
 
-            print_summary(route_names, vehicle, path["distance"], path["time"], units, fuel)
+            print_summary(route_names, vehicle, path["distance"], path["time"],
+                          units, fuel, round_trip)
             print_directions(path["instructions"], units)
+
             export_trip(route_names, vehicle, path, units)
         elif paths_status not in (401, 429):
             error(paths_data.get("message", "No route found."))
