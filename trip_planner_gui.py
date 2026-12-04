@@ -19,6 +19,8 @@ Project Activity 4 added:
                             trip routes back to the start (branch feature-round-trip)
     FEATURE 8  Trip history every route found is saved to trip_history.json;
                             step 3 has a Trip History button (branch feature-trip-history)
+    FEATURE 9  PH locations only real places in the Philippines can be searched;
+                            fictional places are blocked (branch feature-ph-locations)
 
 Errors (no internet, wrong API key, unknown place) show as friendly pop-ups.
 
@@ -45,6 +47,8 @@ import requests
 from trip_features import (build_route_points, calculate_fuel, clear_history,
                            format_history, load_history, make_history_entry,
                            max_places, route_label, save_to_history)
+# FEATURE 9 (Project Activity 4): only real places in the Philippines
+from trip_features import bbox_param, check_place_name, pick_philippine_hit
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -119,11 +123,17 @@ def call_api(url, params):
 
 
 def geocode(place, key):
-    """Turn a place name into (latitude, longitude, display name)."""
-    data = call_api(GEOCODE_URL, {"q": place, "limit": 1, "key": key})
-    if not data.get("hits"):
-        raise ApiError('Could not find "' + place + '". Try a more specific name.')
-    hit = data["hits"][0]
+    """Turn a place name into (latitude, longitude, display name).
+    FEATURE 9: only real places in the Philippines are accepted."""
+    try:
+        check_place_name(place)
+    except ValueError as problem:
+        raise ApiError(str(problem))
+    data = call_api(GEOCODE_URL, {"q": place, "limit": 5, "bbox": bbox_param(), "key": key})
+    hit = pick_philippine_hit(data.get("hits", []))
+    if hit is None:
+        raise ApiError('Could not find "' + place + '" in the Philippines. '
+                       "Try a more specific name.")
     parts = [hit.get("name"), hit.get("state"), hit.get("country")]
     name = ", ".join(part for part in parts if part)
     return hit["point"]["lat"], hit["point"]["lng"], name

@@ -18,6 +18,7 @@ A Python command-line app that plans routes using the GraphHopper Geocoding and 
 | 6 | Step-by-step window version (GUI) with a route preview map | `feature-gui` |
 | 7 | Round-trip calculation: the route returns to the starting point (Activity 4) | `feature-round-trip` |
 | 8 | Trip history log: every trip is saved and can be viewed later (Activity 4) | `feature-trip-history` |
+| 9 | Philippine locations only: searches stay inside the Philippines and fictional places (Encantadia, Biringan) are blocked (Activity 4) | `feature-ph-locations` |
 
 ## Requirements
 
@@ -87,6 +88,7 @@ Each feature is marked in the code with a `# FEATURE n` comment header.
 | `max_places()`, `build_route_points()`, `route_label()` | Round-trip route points and names (Feature 7) |
 | `calculate_fuel()` | Fuel used and fuel cost, used by both apps |
 | `make_history_entry()`, `save_to_history()`, `load_history()`, `clear_history()`, `format_history()` | Trip history log in `trip_history.json` (Feature 8) |
+| `check_place_name()`, `is_fictional_place()`, `pick_philippine_hit()`, `in_philippines()`, `bbox_param()` | Philippine-only search and fictional place blocking (Feature 9) |
 
 The command-line app only runs `main()` when the file is started directly, so the tests can import it without it asking for input.
 
@@ -106,6 +108,7 @@ pytest -v
 | `test_app_startup.py` | both apps load safely; the command-line app quits on `q` |
 | `test_round_trip.py` | round-trip points, the 5-point limit, route names, fuel cost (Feature 7) |
 | `test_trip_history.py` | saving, loading, limit, damaged file, clearing and showing history (Feature 8) |
+| `test_ph_locations.py` | fictional places blocked, real places allowed, results outside the Philippines rejected, both apps send the Philippine search area (Feature 9) |
 
 ## CI/CD pipeline (GitHub Actions)
 
