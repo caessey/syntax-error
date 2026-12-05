@@ -78,7 +78,7 @@ def route_label(names, round_trip, arrow="->"):
     """Join place names for display, e.g. 'Manila -> Tagaytay -> Manila'."""
     names = list(names)
     if round_trip and names:
-        # names.append(names[0])
+        names.append(names[0])
     return (" " + arrow + " ").join(names)
 
 
